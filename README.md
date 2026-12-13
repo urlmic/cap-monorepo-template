@@ -1,3 +1,3 @@
 # CAP monorepo template
 
-Workspace starter derived from the CAP application template.
+Implementation of M0–M3 in progress.
