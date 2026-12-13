@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decideArchival, type ArchivalDecision, type ProjectStatus } from "../../src/domain/project";
+import {
+  decideArchival,
+  type ArchivalDecision,
+  type ProjectStatus,
+} from "../../src/domain/project";
 
 const cases: ReadonlyArray<{
   name: string;
@@ -13,7 +17,7 @@ const cases: ReadonlyArray<{
     expected: { kind: "archived", status: "archived" },
   },
   {
-    name: "a archived project cannot be archived again",
+    name: "an archived project cannot be archived again",
     status: "archived",
     expected: { kind: "rejected", code: "PROJECT_ALREADY_ARCHIVED" },
   },

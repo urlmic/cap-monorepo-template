@@ -26,7 +26,7 @@ module.exports = function projectContract(project, expectedSampleStatus) {
       ],
     },
     {
-      name: "completing a missing project is rejected",
+      name: "archiving a missing project is rejected",
       id: "44444444-4444-4444-8444-444444444444",
       initialStatus: null,
       steps: [{ httpStatus: 404, errorCode: "PROJECT_NOT_FOUND", storedStatus: null }],
@@ -34,9 +34,8 @@ module.exports = function projectContract(project, expectedSampleStatus) {
   ];
 
   async function seed(ID, status) {
-    await cds.run(
-      cds.ql.INSERT.into("template.projects.Projects").entries({ ID, title: "Test project", status }),
-    );
+    const row = { ID, title: "Test project", status };
+    await cds.run(cds.ql.INSERT.into("template.projects.Projects").entries(row));
   }
 
   for (const { name, id, initialStatus, steps } of cases) {

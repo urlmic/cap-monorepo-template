@@ -12,7 +12,10 @@ export type ArchiveProjectResult =
   | ArchivalRejection
   | Readonly<{ kind: "rejected"; code: "PROJECT_NOT_FOUND" | "PROJECT_CONFLICT" }>;
 
-export async function archiveProject(id: string, store: ProjectStore): Promise<ArchiveProjectResult> {
+export async function archiveProject(
+  id: string,
+  store: ProjectStore,
+): Promise<ArchiveProjectResult> {
   const project = await store.loadProject(id);
   if (!project) return { kind: "rejected", code: "PROJECT_NOT_FOUND" };
 
