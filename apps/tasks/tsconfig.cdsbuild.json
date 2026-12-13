@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "./gen/srv"
+  },
+  "include": [
+    "src/**/*.ts",
+    "srv/**/*.ts"
+  ],
+  "exclude": [
+    "app",
+    "gen",
+    "node_modules",
+    "test"
+  ]
+}

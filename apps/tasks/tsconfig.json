@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "@cap-js/cds-types"
+    ]
+  },
+  "include": [
+    "src/**/*.ts",
+    "srv/**/*.ts",
+    "test/unit/**/*.ts"
+  ],
+  "exclude": [
+    "gen",
+    "node_modules"
+  ]
+}

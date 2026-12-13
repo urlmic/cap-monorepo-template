@@ -1,0 +1,31 @@
+{
+  "name": "@cap-template/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "oxlint --deny-warnings src test && oxfmt --check src test && tsc --noEmit -p tsconfig.test.json",
+    "format": "oxfmt --write src test",
+    "test": "tsx --test test/*.test.ts",
+    "ci": "npm run check && npm test && npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.6",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
+  }
+}

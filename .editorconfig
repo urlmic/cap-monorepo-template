@@ -1,0 +1,6 @@
+# Review these defaults when adopting into an existing repository.
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
