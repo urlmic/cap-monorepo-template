@@ -1,128 +1,184 @@
 # Architecture
 
+## Current repository
+
+This is an npm workspace monorepo with two CAP applications and one shared TypeScript library. The repository is a development and integration boundary, not a single CAP application.
+
+```text
+apps/
+  tasks/
+    db/schema.cds
+    srv/task-service.cds
+    srv/task-service.ts
+    src/
+      domain/task.ts
+      application/complete-task.ts
+      adapters/task-store.ts
+    test/{data,unit,integration}/
+    package.json
+    tsconfig.json
+    tsconfig.cdsbuild.json
+  projects/
+    db/schema.cds
+    srv/project-service.cds
+    srv/project-service.ts
+    src/
+      domain/project.ts
+      application/archive-project.ts
+      adapters/project-store.ts
+    test/{data,unit,integration}/
+    package.json
+    tsconfig.json
+    tsconfig.cdsbuild.json
+packages/
+  contracts/
+    src/index.ts
+    test/id.test.ts
+    package.json
+    tsconfig.json
+    tsconfig.test.json
+scripts/test-isolated.cjs
+.github/workflows/ci.yml
+docs/architecture.md
+package.json
+package-lock.json
+tsconfig.base.json
+mise.toml
+```
+
+The tree shows architectural entry points and omits administrative files. All paths in this section are repository-relative. Build outputs and installed dependencies are not source directories.
+
 ## Workspace boundaries
-
-Each CAP app owns its service and persistence models, business rules and transaction boundary. Tasks and Projects have no dependency on one another and can run separately. Their similar state transitions are deliberate independent examples, not a shared business policy. The only shared runtime dependency is @cap-template/contracts, which exports a transport-level nonempty identifier check. This check is not UUID validation and does not define domain identity. Do not infer a shared domain from similar code.
-
-The root owns npm workspace membership, the lockfile, shared TypeScript defaults and orchestration. Each package declares its own dependencies. Shared contracts have explicit public exports, a compiled JavaScript entry point, declaration files, a pack allowlist and independent tests. Applications never import another workspace by relative path.
-
-## Build and isolation
-
-CAP 9 uses cds build --production --ws-pack (SAP documents workspace packing as beta). A local workspace dependency uses the "*" version marker. Its compiled package must be packed as a local tarball. Each app builds from its own directory into gen/srv. CAP's generated package.json must resolve shared contracts to a local tarball. See https://cap.cloud.sap/docs/guides/deploy/build#npm-workspace-support for the underlying CAP behavior.
-
-The isolated test copies only gen/srv to a fresh OS temporary directory, rejects symlinks and sample CSV contents, validates the tarball reference, installs production dependencies, checks the shared runtime module resolves inside that directory, then installs explicitly identified test-only SQLite and CAP test dependencies into the temporary copy. It runs the same HTTP contract against the compiled app there. It never uses workspace node_modules. This proves neither HANA nor BTP bindings, authorization, cloud staging or deployment. Test-only dependencies are not added to the generated artifact in the repository.
-
-## Application boundaries
-
-The following source architecture was inherited from the single-package starter and applies independently to each app (Projects substitutes archive for complete):
-
-Each application keeps one CAP application package and lets the framework supply generic read behavior. Business decisions live in ordinary TypeScript functions independent of CAP.
-
-## Current implementation
 
 ```mermaid
 flowchart TD
-    Client["HTTP client"] --> Service["srv/task-service.cds"]
-    Service --> Handler["srv/task-service.ts"]
-    Handler --> UseCase["src/application/complete-task.ts"]
-    Handler --> Store["src/adapters/task-store.ts"]
-    UseCase --> Rule["src/domain/task.ts"]
-    UseCase --> Port["TaskStore port"]
-    Store -. implements .-> Port
-    Store --> DB["db/schema.cds · SQLite"]
+    subgraph Tasks["apps/tasks · @cap-template/tasks"]
+        TH["TaskService"]
+        TA["Complete task"]
+        TD["Task decision"]
+        TS["Task store"]
+        TB[("Tasks persistence")]
+        TH --> TA
+        TH --> TS
+        TA --> TD
+        TS --> TB
+    end
+    subgraph Projects["apps/projects · @cap-template/projects"]
+        PH["ProjectService"]
+        PA["Archive project"]
+        PD["Project decision"]
+        PS["Project store"]
+        PB[("Projects persistence")]
+        PH --> PA
+        PH --> PS
+        PA --> PD
+        PS --> PB
+    end
+    C["packages/contracts · @cap-template/contracts"]
+    TH --> C
+    PH --> C
+    TS -. "implements application port" .-> TA
+    PS -. "implements application port" .-> PA
 ```
 
-The Tasks projection is read-only. The completeTask action reads the existing state, calls the pure decision function, and updates the database if the decision succeeds. A conditional update compares the observed state with the stored state before changing it. Repeated completion, an absent task and a conflicting update produce explicit errors.
+Solid arrows show calls or use of a resource; dashed arrows show implementation of an application-owned port. The two persistence resources are separate in-memory SQLite databases in the development and test profiles, not a claim about a production topology.
 
-The CAP handler maps the request, supplies the CAP-backed TaskStore and translates the result to the API contract. The application use case owns the load-decide-persist sequence and the missing-task and conflict outcomes. The domain function owns the allowed state transition. The TaskStore port describes the persistence operations needed by this use case. Its CAP adapter owns CQN and explicit row mapping. CAP manages the handler's request transaction, which includes the adapter's database calls. The CDS status type describes the boundary values, while the domain function defines the behavioral rule.
+| Workspace | Responsibility | Owns |
+| --- | --- | --- |
+| [apps/tasks](../apps/tasks/) | Complete tasks | Tasks data, service, rules, effects |
+| [apps/projects](../apps/projects/) | Archive projects | Projects data, service, rules, effects |
+| [packages/contracts](../packages/contracts/) | Shared transport-boundary check | Public function `hasNonEmptyId` |
 
-## Responsibility boundaries
+Both applications declare `@cap-template/contracts: "*"` in their package manifests and import its public entry point only in their CAP handlers. Neither app depends on the other. The contracts package has no runtime dependencies. It checks for a nonempty string, not UUID validity or domain identity. The two state transitions are intentionally separate business decisions.
 
-| Concern | Owner |
-| --- | --- |
-| API and coarse authorization contracts | `srv/*.cds` |
-| Request mapping, CAP handlers and error translation | `srv/*.ts` |
-| Invariants, decisions and transitions | `src/domain/` |
-| Use-case orchestration and ports | `src/application/` |
-| Persistence contracts | `db/*.cds` |
-| Persistence and external I/O adapters | `src/adapters/` |
+The root [package.json](../package.json) defines workspace membership and orchestration. The root lockfile pins the development dependency graph. Each workspace declares its own dependencies; shared TypeScript defaults live in [tsconfig.base.json](../tsconfig.base.json). npm may hoist packages, which does not make them implicit dependencies of every workspace.
 
-Keep dependencies directed inward from CAP adapters to application use cases and domain decisions. The domain and application modules have no CAP imports. Both the handler and persistence adapter depend on the application contract. Do not use CAP requests, CQN, generated model types or database rows as domain inputs. Map the relevant facts to plain TypeScript data. Pass time, identity and other external facts explicitly when they affect a decision.
+## Application boundaries
 
-## Evolving the application
+Both apps implement the same responsibility pattern independently. Paths below are relative to the application workspace.
 
-Classify each slice before adding structure.
+| Responsibility | Tasks | Projects |
+| --- | --- | --- |
+| Persistence model | `db/schema.cds` | `db/schema.cds` |
+| Service contract | `srv/task-service.cds` | `srv/project-service.cds` |
+| Handler and error mapping | `srv/task-service.ts` | `srv/project-service.ts` |
+| Use case and store port | `src/application/complete-task.ts` | `src/application/archive-project.ts` |
+| Pure decision | `src/domain/task.ts` | `src/domain/project.ts` |
+| CQN and row mapping | `src/adapters/task-store.ts` | `src/adapters/project-store.ts` |
 
-- Data-centric CRUD can use CAP's generic handlers and CDS constraints.
-- Behavioral commands need authoritative business rules and a write path that cannot bypass them.
-- Queries and reports can use direct read adapters with data shaped for the consumer.
-- Integrations need explicit mappings, transport and failure handling. Introduce independent decision logic when the integration contains policy.
+The CDS service exposes a read-only projection and an explicit command. Tasks uses `completeTask` at `/odata/v4/tasks`; Projects uses `archiveProject` at `/odata/v4/projects`. The respective handler validates the identifier through the shared package, supplies the app-local store to the use case and maps the outcome to the HTTP contract.
 
-The sample action demonstrates a complete behavioral command with an application use case and a small operation-specific persistence port. It can be called from another adapter and tested without CAP. Use direct CAP generic providers for straightforward CRUD and reads. Introduce additional use cases or adapters when they provide meaningful separation of responsibilities. Ordinary functions and explicit ports are sufficient for this example.
-
-## Feature-oriented organization
-
-The starter groups its few modules by responsibility to make the boundaries visible. As the application grows, group code by cohesive business capability when that improves change locality. Typical signals are changes to a capability repeatedly touching several global layer directories, independently evolving capabilities, or tests and ownership that are difficult to associate with their feature.
-
-For example, an application with tasks and projects might adopt the following structure.
-
-```text
-src/
-  tasks/
-    task.ts
-    complete-task.ts
-    task-store.ts
-  projects/
-    project.ts
-    archive-project.ts
-    project-store.ts
-srv/
-  tasks/
-    task-service.cds
-    task-service.ts
-  projects/
-    project-service.cds
-    project-service.ts
-db/
-  tasks/
-  projects/
-test/
-  unit/
-    tasks/
-    projects/
-  integration/
-    tasks/
-    projects/
+```mermaid
+sequenceDiagram
+    participant H as CAP handler
+    participant C as Shared contracts
+    participant A as Application use case
+    participant S as Store adapter
+    participant D as Database
+    participant R as Domain decision
+    H->>C: hasNonEmptyId
+    Note over H,C: Invalid input is rejected before use case
+    H->>A: Command with ID and store port
+    A->>S: Load by ID
+    S->>D: SELECT
+    D-->>S: Row or absence
+    S-->>A: Plain domain-facing data or absence
+    Note over A: Missing record is rejected
+    A->>R: Decide from observed status
+    R-->>A: Accepted or rejected
+    alt Accepted decision
+        A->>S: Conditional status update
+        S->>D: UPDATE matching ID and observed status
+        D-->>S: Affected row count
+        S-->>A: Updated or conflict
+    end
+    A-->>H: Explicit result
 ```
 
-Keep CAP's model and service boundaries while organizing their contents by capability. The same inward dependency rule applies inside each feature. Add local domain, application and adapter subdirectories when a feature itself has enough modules to benefit. Update test discovery and model/build verification when moving files.
+The sequence illustrates the existing-record path. The use case owns load–decide–persist coordination and rejects missing records and failed conditional updates. The pure domain function owns the legal transition. The CAP adapter owns CQN and persistence mapping; its calls use CAP's request transaction. Domain and application code import neither CAP nor the shared transport check.
 
-Choose feature boundaries around coherent business behavior and data ownership. Closely coupled operations sharing an invariant belong together. Use explicit contracts for cross-feature dependencies and avoid cycles. Extract shared definitions only when multiple capabilities genuinely need the same contract. Feature organization can remain inside one package and one deployment.
+## Build and deployment artifacts
 
-## Configuration and effects
+```mermaid
+flowchart TD
+    I["Root npm ci"] --> C["Compile contracts: packages/contracts/dist"]
+    C --> T["Tasks: cds build --production --ws-pack"]
+    C --> P["Projects: cds build --production --ws-pack"]
+    T --> TG["apps/tasks/gen/srv"]
+    P --> PG["apps/projects/gen/srv"]
+    TG --> IT["Isolated Tasks install and HTTP tests"]
+    PG --> IP["Isolated Projects install and HTTP tests"]
+```
 
-Use CAP configuration profiles and service bindings for framework and infrastructure settings. Validate custom settings explicitly. A direct parser is appropriate for a few scalar values. Consider runtime schema libraries for complex structures, or JSON Schema when several consumers need the same machine-readable contract. Keep one authoritative definition and distinguish invalid values from missing values.
+The root postinstall compiles the contracts library. Each app also rebuilds the library in its prebuild script. The package exports compiled JavaScript, declarations and its package metadata (needed by CAP workspace packing). Its npm pack allowlist includes `dist/`.
 
-Keep credentials in bindings or environment-specific secret management. The provided SQLite configuration is for development and tests. Production persistence, authentication and access control must be chosen for the actual application. For BTP, introduce HANA, an appropriate identity setup, Destination or Event Mesh when required.
+Each app runs the CAP production build from its own workspace using `--ws-pack`. The verified build produces `gen/srv/` with compiled handlers, a deployment manifest and the local tarball `cap-template-contracts-0.1.0.tgz`. CAP also generates `gen/db/` for the database build; it is not included in the server isolation test. The generated manifest references the contracts tarball via a local file dependency.
 
-Preserve the transaction boundary around state changes. A local database transaction does not guarantee atomicity with a remote system. When an external effect must reliably follow a local state change, consider an outbox or another explicit consistency strategy, with idempotency and failure handling appropriate to the requirement.
-
-## Package and deployment boundaries
-
-Use one package while the application shares dependencies, build artifacts, deployment and data ownership. Multiple service definitions alone do not require separate packages. Split into npm workspaces when independently deployable applications or reusable packages need explicit dependency boundaries. Verify their independent builds and the artifacts actually deployed. Shared CDS models should have clear ownership and versioned contracts where consumers evolve independently.
+The [isolation script](../scripts/test-isolated.cjs) copies only the app's `gen/srv/` to a temporary directory outside the repository. It rejects symlinks, embedded node_modules and the sample CSV identifier, validates that the contracts tarball is contained in the artifact, installs production dependencies and checks that the contracts module resolves from the temporary installation. It then adds test-only dependencies to that disposable copy and executes the same HTTP contract against the compiled app. This tests server artifact portability, not cloud deployment or the generated database deployer.
 
 ## Verification
 
-| Boundary | Test |
+| Scope | Existing checks |
 | --- | --- |
-| Decision | Test accepted and rejected transitions without CAP. |
-| Application | Test the complete use case with a fake TaskStore, including successful persistence, rejection without writes, missing tasks and conditional-write conflicts. |
-| Service | Test the actual action, persistence and protection against generic writes through HTTP. |
-| Build | Compile the CDS model and TypeScript handlers, then exercise the HTTP contract using the generated JavaScript. |
-| Production integrations | Add targeted environment tests when actual production bindings and dependencies exist. |
+| Shared library | `packages/contracts/test/` |
+| Business decisions and use cases | `apps/*/test/unit/` |
+| HTTP contract against source | `apps/*/test/integration/source.test.cjs` |
+| HTTP contract against compiled app | `apps/*/test/integration/built.test.cjs` |
+| Server artifact outside repository | `scripts/test-isolated.cjs` |
+| CI and production dependency audit | `.github/workflows/ci.yml` |
 
-The source and compiled application share the same HTTP contract. See [CONTRIBUTING.md](../CONTRIBUTING.md) for the data-driven testing convention.
+Run `npm run ci` at the root for the full check; see [CONTRIBUTING.md](../CONTRIBUTING.md) for selective commands. Source and built tests use the same app-local HTTP contract, with different expected sample-data visibility. Development and test fixtures belong in each app's `test/data/`; reserve app-local `db/data/` for production initial data if needed.
 
-The test environment uses in-memory SQLite. A successful local test establishes the tested behavior for that environment. It does not establish HANA-specific behavior, BTP authorization or deployment correctness.
+The [M0–M3 CI run](https://github.com/urlmic/cap-monorepo-template/actions/runs/49173154872) on commit `54c5acb` passed both isolated installs and all 42 unit and HTTP test executions, with zero findings in the production dependency audit at that time. The root install still reported a development dependency vulnerability. This is historical verification of that commit, not a guarantee about future changes.
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for verification commands and [CAP TypeScript support](https://cap.cloud.sap/docs/node.js/typescript) for framework conventions.
+## Rules for evolution (not additional implemented structure)
+
+- Keep an application in one workspace while it shares data ownership, invariants and deployment lifecycle. Multiple CAP service definitions alone do not justify splitting it.
+- Organize a growing application by cohesive features when changes repeatedly span global layer directories. Keep that organization inside its workspace unless a separate package boundary is justified. No feature-first directory layout is implemented here.
+- Use generic CAP providers for straightforward reads and CRUD. Introduce explicit use cases when business behavior needs a protected write path. Keep operation-specific ports and explicit mapping at boundaries.
+- Extract shared packages only for a common contract or independently reusable capability. Declare dependencies and import public exports; avoid cross-workspace relative imports, cycles and shared persistence ownership. Shared CDS packages are not demonstrated by this template.
+- Keep environment configuration and credentials outside source-controlled bindings. Use CAP profiles for framework configuration and validate custom configuration as needed.
+- Treat remote effects as a separate consistency problem; a local CAP transaction cannot make a remote effect atomic. Add explicit reliability mechanisms only when required.
+- Add newly introduced workspaces to the root build and CI orchestration where appropriate. Current root commands explicitly name Tasks, Projects and Contracts for ordered builds and isolation.
+
+The template has no production database binding, identity setup, authorization design, MTA descriptor or combined development launcher. CAP workspace packaging uses the `--ws-pack` option; its portability is verified for these two server artifacts, not every package shape. Choose production infrastructure and verify actual deployment artifacts before deployment.

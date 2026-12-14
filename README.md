@@ -18,4 +18,4 @@ npm run ci
 
 The CI gate checks all packages, source HTTP contracts, CAP production builds, compiled HTTP contracts, and isolated installation plus HTTP execution for both deployment artifacts. See [Architecture](docs/architecture.md) and [Contributing](CONTRIBUTING.md).
 
-M0–M3 scope: migrate the starter to workspaces, add a second app, demonstrate a compiled shared runtime package, verify each built artifact in isolation. Until CI passes, implementation and lockfile migration are provisional. M4 (combined development mode) and M5 (further CI/documentation refinement) are outside this increment. The CAP 9 development CLI advisory documented in the upstream starter remains relevant; CI audits production dependencies separately.
+The [M0–M3 CI run](https://github.com/urlmic/cap-monorepo-template/actions/runs/49173154872) verified both server artifacts outside the monorepo at commit `54c5acb`. This does not verify production infrastructure or cloud deployment. The root install reported a development dependency vulnerability; the production audit reported no findings in that run. See the architecture for package ownership and build boundaries.
